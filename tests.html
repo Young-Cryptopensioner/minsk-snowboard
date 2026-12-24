@@ -1,0 +1,46 @@
+<!doctype html><meta charset="utf-8"><title>Тесты движений</title>
+<style>body{font:16px/1.5 monospace;padding:20px}.ok{color:#17764a}.bad{color:#b3261e;font-weight:700}</style>
+<h1>Тесты распознавания движений</h1><div id="out"></div>
+<script type="module">
+import { Motion } from './js/pose.js';
+const out = document.getElementById('out'); let bad = 0;
+const check = (n, ok, info = '') => { if (!ok) bad++; const d = document.createElement('div'); d.className = ok ? 'ok' : 'bad'; d.textContent = `${ok ? 'OK ' : 'ОШИБКА'} ${n} ${info}`; out.append(d); };
+let seed = 1; const noise = (a) => { seed = (seed * 16807) % 2147483647; return (seed / 2147483647 - 0.5) * 2 * a; };
+const ar = 4 / 3;
+// человек: наклон (рад, + вправо для самого человека), dy — подъём тела, crouch — присед, size — рост туловища, bust — видны только плечи
+function person({ lean = 0, dy = 0, crouch = 0, size = 0.26, bust = false, hands = false, cx = 0.5, n = 0.003 }) {
+  const p = Array.from({ length: 33 }, () => [0.5, 0.5, 0.1]), T = size, hx = cx * ar, hy = (bust ? 1.15 : 0.62) - dy + crouch * T * 0.6;
+  const put = (i, u, v, vis = 0.95) => { const s = Math.sin(lean), c = Math.cos(lean); const X = u * c + v * s, Y = -u * s + v * c; p[i] = [(hx - X) / ar + noise(n), hy - Y + noise(n), vis]; };
+  const h = bust ? 0.05 : 0.95; put(23, -T * 0.25, 0, h); put(24, T * 0.25, 0, h); put(11, -T * 0.4, T); put(12, T * 0.4, T); put(0, 0, T * 1.45);
+  const w = hands ? T * 1.9 : T * 0.2; put(13, -T * 0.55, T * 0.55); put(14, T * 0.55, T * 0.55); put(15, -T * 0.6, w); put(16, T * 0.6, w); return p;
+}
+function run(frames, { fps = 30, opt = {}, m = new Motion(), pre = 45 } = {}) {
+  let t = m.t0 || 1000, jumps = 0; const all = [];
+  for (let i = 0; i < pre; i++) { t += 1000 / fps; m.feed(person(opt), ar, t); }
+  if (pre) m.calibrate();
+  for (const f of frames(fps)) { t += 1000 / fps; const j = m.feed(f && person({ ...opt, ...f }), ar, t); if (j) jumps++; all.push({ lean: m.lean, crouch: m.crouch, j }); }
+  m.t0 = t; return { m, jumps, all, end: all.at(-1) };
+}
+const hold = (sec, f) => (fps) => Array.from({ length: Math.round(sec * fps) }, () => f);
+const seq = (...a) => (fps) => a.flatMap((x) => x(fps));
+const move = (sec, fn) => (fps) => { const n = Math.round(sec * fps); return Array.from({ length: n }, (_, i) => fn((i + 1) / n)); };
+const hop = (h) => seq(move(0.25, (k) => ({ crouch: k * 0.5 })), move(0.15, (k) => ({ crouch: 0.5 * (1 - k), dy: h * 0.3 * k })), move(0.4, (k) => ({ dy: h * (0.3 + 0.7 * Math.sin(k * Math.PI)) })), move(0.15, (k) => ({ dy: h * 0.3 * (1 - k) })), hold(0.4, {}));
+for (const [name, opt] of [['в полный рост', {}], ['далеко', { size: 0.15 }], ['только плечи', { bust: true, size: 0.36 }]]) for (const fps of [30, 15]) {
+  const o = { fps, opt }, T = opt.size || 0.26, tag = `[${name}, ${fps} к/с]`; let r;
+  r = run(hold(3, {}), o); check(`${tag} стоим: едем прямо, без прыжков`, r.jumps === 0 && r.all.every((q) => Math.abs(q.lean) < 0.12), `max=${Math.max(...r.all.map((q) => Math.abs(q.lean))).toFixed(2)}`);
+  r = run(hold(0.7, { lean: 0.35 }), o); check(`${tag} наклон вправо -> вправо`, r.end.lean > 0.6 && r.end.lean < 0.9, r.end.lean.toFixed(2));
+  r = run(hold(0.7, { lean: -0.35 }), o); check(`${tag} наклон влево -> влево`, r.end.lean < -0.6 && r.end.lean > -0.9, r.end.lean.toFixed(2));
+  { const v = [0.1, 0.2, 0.3, 0.4, 0.52].map((lean) => run(hold(0.8, { lean }), o).end.lean), d = v.map((x, i) => x - (v[i - 1] || 0)); check(`${tag} чем сильнее наклон, тем круче поворот, без ступенек`, d.every((x) => x > 0.08 && x < 0.32) && v[4] > 0.95, v.map((x) => x.toFixed(2)).join(' ')); }
+  r = run(seq(...Array.from({ length: 6 }, (_, i) => move(0.6, (k) => ({ lean: 0.4 * Math.sin((i + k) * Math.PI) })))), o); check(`${tag} слалом не вызывает прыжков`, r.jumps === 0, r.jumps);
+  r = run(hop(T * 0.4), o); check(`${tag} один прыжок считается один раз`, r.jumps === 1, r.jumps);
+  r = run(seq(hop(T * 0.4), hop(T * 0.4), hop(T * 0.4)), o); check(`${tag} три прыжка подряд`, r.jumps === 3, r.jumps);
+  r = run(seq(move(0.3, (k) => ({ crouch: k })), hold(2, { crouch: 1 }), move(0.4, (k) => ({ crouch: 1 - k })), hold(1, {})), o); check(`${tag} присел и встал: не прыжок`, r.jumps === 0, r.jumps);
+  check(`${tag} присед виден`, Math.max(...r.all.map((q) => q.crouch)) > 0.6, Math.max(...r.all.map((q) => q.crouch)).toFixed(2));
+}
+{ const r = run(seq(hold(1, null), hold(1, {})), {}); check('пропал из кадра и вернулся: без прыжка', r.jumps === 0 && r.m.seen, r.jumps); }
+{ const r = run(hold(1.2, null), {}); check('нет человека: seen=false', !r.m.seen); }
+{ const r = run(hold(1, { hands: true }), {}); check('руки вверх', r.m.handsUp > 700, r.m.handsUp); }
+{ const r = run(move(3, (k) => ({ size: 0.2 + 0.12 * k })), { opt: { size: 0.2 } }); check('подошёл ближе к камере: не прыжок', r.jumps === 0, r.jumps); }
+{ const r = run(hold(2, { lean: 0.12 }), { opt: { lean: 0.12 } }); check('камера стоит криво: калибровка спасает', Math.abs(r.end.lean) < 0.12, r.end.lean.toFixed(2)); }
+document.title = bad ? `ОШИБОК: ${bad}` : 'ВСЕ ТЕСТЫ ПРОЙДЕНЫ'; check(document.title, !bad);
+</script>

@@ -1,0 +1,15 @@
+<!doctype html><meta charset=utf-8><title>bot</title><pre id=o>...</pre><iframe id=f src="./?bot" style="width:900px;height:600px"></iframe>
+<script>
+const f=document.getElementById('f'),o=document.getElementById('o'),W=ms=>new Promise(r=>setTimeout(r,ms));o.textContent='';
+(async()=>{let w=f.contentWindow;while(!w.game||w.game.state!=='menu')await W(200);const errs=[];w.addEventListener('error',e=>errs.push(e.message));
+for(const id of ['varoty','prospekt','niamiha']){w.document.querySelector(`[data-id=${id}]`).click();await W(300);while(w.game.state!=='menu')await W(200);
+const G=w.game,R=G.renderer.render;G.renderer.render=()=>{};G.begin();const g=G.g;let n=0,key=0;const press=k=>{if(k===key)return;if(key)w.dispatchEvent(new w.KeyboardEvent('keyup',{code:key<0?'ArrowLeft':'ArrowRight'}));key=k;if(k)w.dispatchEvent(new w.KeyboardEvent('keydown',{code:k<0?'ArrowLeft':'ArrowRight'}))};
+let maxd=0,crash=[],lf=0;while(G.state!=='done'&&n<20000){n++;const it=G.items,ah=it.filter(i=>i.s>g.s+1&&i.s<g.s+75);let t=null;const fl=ah.find(i=>i.type==='flower'&&!i.taken)||ah.find(i=>i.type==='ramp');if(fl)t=fl.d;else t=g.d*0.6;
+for(const b of ah){if(!['car','snowman','heap'].includes(b.type)||b.s>g.s+62)continue;if(Math.abs(t-b.d)<2.6){t=b.d+(b.d>0?-3.2:3.2);if(Math.abs(t)>G.track.hw-1)t=b.d-(b.d>0?-3.2:3.2)}}
+const wall=ah.find(i=>i.type==='wall'&&i.s-g.s<g.vs*0.3);if(wall&&!g.air)G.jump(1);const e=t-g.d-g.vd*0.25;G.touch.on=true;G.touch.lean=Math.max(-1,Math.min(1,e/3));G.frame(0.02);maxd=Math.max(maxd,Math.abs(g.d));if(g.falls>lf){lf=g.falls;crash.push(Math.round(g.s))}if(n%1500===0)await W(0)}
+G.touch.lean=0;G.touch.on=false;G.renderer.render=R;o.textContent+=`${id}: ${G.state} t=${g.t.toFixed(0)}s score=${g.score} combo=x${g.best} flowers=${g.flowers}/${it0(G)} falls=${g.falls} ${crash} jumps=${g.jumps}\n`;G.setState('menu')}
+// скорость кадра
+const G=w.game,gl=G.renderer.getContext(),px=new Uint8Array(4),ts=[];G.setState('play');for(let i=0;i<60;i++){const t=performance.now();G.frame(0.016);gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,px);ts.push(performance.now()-t)}G.setState('menu');ts.sort((a,b)=>a-b);
+o.textContent+=`кадр ${ts[30].toFixed(1)} мс, 95% ${ts[57].toFixed(1)}; ошибки: ${errs.join('|')||'нет'}\nEND`})();
+const it0=G=>G.items.filter(i=>i.type==='flower').length;
+</script>
